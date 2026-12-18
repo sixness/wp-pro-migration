@@ -4,7 +4,7 @@ Tags: backup, migration, scheduled backup, google drive, dropbox
 Requires at least: 5.6
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 
 Back up, move and restore a whole WordPress site as a standard .zip file.
@@ -68,6 +68,9 @@ Or run `wp pro-migration run-schedule` from the server's cron.
 * Requires the PHP zip extension (ZipArchive) to import, and the mysqli driver.
 
 == Changelog ==
+
+= 1.1.1 =
+* Fix: upload pieces now fit the server's real PHP limits, and shrink automatically if the server refuses one.
 
 = 1.1.0 =
 * New: scheduled backups with background runner, retention and email reports.

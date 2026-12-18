@@ -26,8 +26,8 @@
 			return r.text().then(function (txt) {
 				var json = null;
 				try { json = JSON.parse(txt); } catch (e) { /* not json */ }
-				if (!json) { throw new Error(T.network.replace('%s', r.status) + (txt ? ' ' + txt.replace(/<[^>]+>/g, ' ').trim().slice(0, 300) : '')); }
-				if (!json.success) { var err = new Error((json.data && json.data.message) || 'Error'); err.job = json.data && json.data.job; throw err; }
+				if (!json) { var nerr = new Error(T.network.replace('%s', r.status) + (txt ? ' ' + txt.replace(/<[^>]+>/g, ' ').trim().slice(0, 300) : '')); nerr.status = r.status; nerr.raw = true; throw nerr; }
+				if (!json.success) { var err = new Error((json.data && json.data.message) || 'Error'); err.job = json.data && json.data.job; err.code = json.data && json.data.code; err.status = r.status; throw err; }
 				return json.data;
 			});
 		});
@@ -157,11 +157,11 @@
 			actions([{ label: T.cancel, click: function () { if (confirm(T.confirmCancel)) { stop = true; post('cancel', { job: s.job }).finally(function () { running = false; close(); }); } } }]);
 			running = true;
 			var stop = false;
-			var offset = 0, tries = 0;
+			var offset = 0, tries = 0, chunk = C.chunk, MIN_CHUNK = 262144;
 			function next() {
 				if (stop) { return; }
 				if (offset >= chosen.size) { return; }
-				var blob = chosen.slice(offset, Math.min(offset + C.chunk, chosen.size));
+				var blob = chosen.slice(offset, Math.min(offset + chunk, chosen.size));
 				post('upload_chunk', { job: s.job, offset: offset }, blob).then(function (st) {
 					tries = 0;
 					offset = st.resume;
@@ -172,8 +172,15 @@
 						next();
 					}
 				}).catch(function (err) {
+					// The server (PHP, nginx, a firewall) refused a piece this big: halve it and go on.
+					var tooBig = err.code === 'chunk_rejected' || err.status === 413 || (err.raw && (err.status === 400 || err.status === 403));
+					if (tooBig && chunk > MIN_CHUNK) {
+						chunk = Math.max(MIN_CHUNK, Math.floor(chunk / 2));
+						next();
+						return;
+					}
 					if (++tries <= 5) { setTimeout(next, 2000 * tries); return; }
-					fail(err, null);
+					post('cancel', { job: s.job }).catch(function () {}); fail(err, null);
 				});
 			}
 			next();

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1 — 2026-12-18
+- Fix: importing could stop with "The server rejected the upload chunk" on servers whose real upload limit is lower than what WordPress reports. The piece size now comes from PHP's own upload_max_filesize / post_max_size, and if the server still refuses a piece, the upload automatically retries with smaller pieces (down to 256 KB).
+- The error message now shows the server's upload limits.
+
 ## 1.1.0 — 2026-12-18
 - Scheduled backups: twice a day, daily, weekly or monthly at a chosen time, run in the background (no browser needed). "Run backup now" button with live progress.
 - Google Drive and Dropbox destinations: resumable chunked uploads, list backups in the cloud, copy one back to the server to restore it, delete.

@@ -92,11 +92,20 @@ class WPPM_Admin {
 	}
 
 	/** Upload chunk size that fits under this server's upload_max_filesize / post_max_size. */
+	/**
+	 * Upload chunk size that fits this server. Reads PHP's own limits rather than
+	 * wp_max_upload_size(), which plugins and hosts can filter upwards.
+	 */
 	public static function chunk_size() {
-		$max = (int) wp_max_upload_size();
-		$max = $max > 0 ? $max : 2 * MB_IN_BYTES;
-		$size = (int) floor( $max * 0.8 );
-		return (int) max( 256 * KB_IN_BYTES, min( 8 * MB_IN_BYTES, $size ) );
+		$limits = array_filter(
+			array(
+				wp_convert_hr_to_bytes( (string) ini_get( 'upload_max_filesize' ) ),
+				wp_convert_hr_to_bytes( (string) ini_get( 'post_max_size' ) ),
+			)
+		);
+		$max  = $limits ? min( $limits ) : 2 * MB_IN_BYTES;
+		$size = (int) floor( $max * 0.75 ) - 64 * KB_IN_BYTES; // room for the other form fields.
+		return (int) apply_filters( 'wppm_upload_chunk_size', max( 256 * KB_IN_BYTES, min( 8 * MB_IN_BYTES, $size ) ) );
 	}
 
 	public static function download_url( $name ) {
@@ -329,7 +338,14 @@ class WPPM_Admin {
 		self::guard();
 		$job = self::job_or_die();
 		if ( empty( $_FILES['chunk']['tmp_name'] ) || ! is_uploaded_file( $_FILES['chunk']['tmp_name'] ) ) { // phpcs:ignore
-			wp_send_json_error( array( 'message' => __( 'The server rejected the upload chunk. Check upload_max_filesize / post_max_size.', 'wp-pro-migration' ) ) );
+			$err = isset( $_FILES['chunk']['error'] ) ? (int) $_FILES['chunk']['error'] : -1; // phpcs:ignore
+			wp_send_json_error(
+				array(
+					'code'    => 'chunk_rejected',
+					/* translators: 1: PHP upload error code, 2: upload_max_filesize, 3: post_max_size */
+					'message' => sprintf( __( 'The server rejected the upload chunk (PHP upload error %1$d; upload_max_filesize %2$s, post_max_size %3$s).', 'wp-pro-migration' ), $err, ini_get( 'upload_max_filesize' ), ini_get( 'post_max_size' ) ),
+				)
+			);
 		}
 		try {
 			$r = WPPM_Importer::receive_chunk( $job, isset( $_POST['offset'] ) ? (float) $_POST['offset'] : -1, $_FILES['chunk']['tmp_name'] ); // phpcs:ignore
