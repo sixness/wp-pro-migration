@@ -312,6 +312,10 @@ class WPPM_Importer {
 		return array(
 			strtolower( WPPM_Storage::FOLDER ),
 			strtolower( 'plugins/' . dirname( WPPM_BASENAME ) ),
+			// Server-specific drop-ins: restoring another server's cache/DB drop-in can take the site down.
+			'advanced-cache.php',
+			'object-cache.php',
+			'db.php',
 		);
 	}
 
@@ -321,8 +325,10 @@ class WPPM_Importer {
 		$root    = untrailingslashit( WP_CONTENT_DIR );
 		$protect = self::protected_paths();
 		$n       = $zip->numFiles;
-		while ( $s['i'] < $n && microtime( true ) < $deadline ) {
-			$i = $s['i']++;
+		$first = true; // always make some progress, even on a slow request.
+		while ( $s['i'] < $n && ( $first || microtime( true ) < $deadline ) ) {
+			$first = false;
+			$i     = $s['i']++;
 			$name = $zip->getNameIndex( $i );
 			if ( false === $name || 0 !== strpos( $name, 'wp-content/' ) || '/' === substr( $name, -1 ) ) {
 				continue;
@@ -344,19 +350,53 @@ class WPPM_Importer {
 				$job->log( 'Cannot create folder: ' . $dir );
 				continue;
 			}
-			$in  = $zip->getStream( $name );
-			$out = @fopen( $target, 'wb' ); // phpcs:ignore
+			$from = isset( $s['foff'] ) ? (int) $s['foff'] : 0;
+			$in   = $zip->getStream( $name );
+			$out  = @fopen( $target, $from > 0 ? 'c+b' : 'wb' ); // phpcs:ignore
 			if ( ! $in || ! $out ) {
 				$job->log( 'Cannot write: ' . $rel );
 				if ( $in ) {
 					fclose( $in );
 				}
+				$s['foff'] = 0;
 				continue;
 			}
-			stream_copy_to_stream( $in, $out );
+			$stat  = $zip->statIndex( $i );
+			$total = $stat ? (int) $stat['size'] : -1;
+			if ( $from > 0 ) {
+				// Resume a large file: skip what earlier requests already wrote.
+				ftruncate( $out, $from );
+				fseek( $out, 0, SEEK_END );
+				$skip = $from;
+				while ( $skip > 0 ) {
+					$chunk = stream_get_contents( $in, (int) min( 8388608, $skip ) );
+					if ( false === $chunk || '' === $chunk ) {
+						break;
+					}
+					$skip -= strlen( $chunk );
+				}
+			}
+			$written  = $from;
+			$finished = false;
+			while ( true ) {
+				$copied = (int) stream_copy_to_stream( $in, $out, 8388608 );
+				$written += $copied;
+				if ( 0 === $copied || ( $total >= 0 && $written >= $total ) ) {
+					$finished = true;
+					break;
+				}
+				if ( microtime( true ) >= $deadline ) {
+					break;
+				}
+			}
 			fclose( $in );
 			fclose( $out );
-			$stat = $zip->statIndex( $i );
+			if ( ! $finished ) {
+				$s['foff'] = $written; // continue this file on the next request.
+				$s['i']    = $i;
+				break;
+			}
+			$s['foff'] = 0;
 			if ( $stat && ! empty( $stat['mtime'] ) ) {
 				@touch( $target, $stat['mtime'] ); // phpcs:ignore
 			}

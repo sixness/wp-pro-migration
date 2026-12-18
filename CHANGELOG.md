@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2 — 2026-12-18
+- Fix: import could stop with HTTP 500 ("critical error") while restoring files. Large files (videos, big databases) are now written in pieces over several requests, both when creating and when restoring a backup, so no single request runs into the server's time limit. Helps sites of 10–20 GB.
+- Server-specific drop-ins (`object-cache.php`, `advanced-cache.php`, `db.php`) are no longer exported or restored — another server's cache drop-in can take a site down.
+- If PHP stops during a backup or import (time limit, memory, broken file), the dialog now shows the real PHP error instead of "critical error", and Retry continues where it stopped.
+
 ## 1.1.1 — 2026-12-18
 - Fix: importing could stop with "The server rejected the upload chunk" on servers whose real upload limit is lower than what WordPress reports. The piece size now comes from PHP's own upload_max_filesize / post_max_size, and if the server still refuses a piece, the upload automatically retries with smaller pieces (down to 256 KB).
 - The error message now shows the server's upload limits.

@@ -291,6 +291,42 @@ class WPPM_Admin {
 			wp_send_json_error( array( 'message' => __( 'Your session has expired. Reload the page.', 'wp-pro-migration' ) ), 403 );
 		}
 		WPPM_Job::raise_limits();
+		self::report_fatal_errors();
+	}
+
+	/**
+	 * If PHP dies during one of our requests (time limit, memory, a broken file), answer with
+	 * the real error as JSON instead of WordPress's generic "critical error" page.
+	 */
+	private static function report_fatal_errors() {
+		add_filter( 'wp_should_handle_php_error', '__return_false' );
+		register_shutdown_function(
+			function () {
+				$e = error_get_last();
+				if ( ! $e || ! in_array( $e['type'], array( E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR ), true ) ) {
+					return;
+				}
+				while ( ob_get_level() ) {
+					ob_end_clean();
+				}
+				$msg = $e['message'];
+				if ( false !== stripos( $msg, 'Maximum execution time' ) ) {
+					$msg .= ' — ' . __( 'The server stopped the request. Click Retry: the job continues where it stopped.', 'wp-pro-migration' );
+				} elseif ( false !== stripos( $msg, 'Allowed memory size' ) ) {
+					$msg .= ' — ' . __( 'PHP ran out of memory. Raise memory_limit (e.g. 512M) and click Retry.', 'wp-pro-migration' );
+				}
+				if ( ! headers_sent() ) {
+					status_header( 500 );
+					header( 'Content-Type: application/json; charset=utf-8' );
+				}
+				echo wp_json_encode(
+					array(
+						'success' => false,
+						'data'    => array( 'message' => 'PHP: ' . $msg . ' (' . str_replace( ABSPATH, '', $e['file'] ) . ':' . $e['line'] . ')' ),
+					)
+				);
+			}
+		);
 	}
 
 	private static function job_or_die() {

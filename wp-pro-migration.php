@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       WP Pro Migration
  * Description:       Backup, migrate and restore a whole WordPress site (database + wp-content) as a standard .zip file. Scheduled backups to Google Drive and Dropbox, no upload size limit, automatic URL / path / table-prefix replacement (serialized-data safe).
- * Version:           1.1.1
+ * Version:           1.1.2
  * Last Updated:      2026-12-18
  * Requires at least: 5.6
  * Requires PHP:      7.4
@@ -15,7 +15,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WPPM_VERSION', '1.1.1' );
+define( 'WPPM_VERSION', '1.1.2' );
 define( 'WPPM_UPDATED', '2026-12-18' );
 define( 'WPPM_GITHUB_REPO', 'sixness/wp-pro-migration' );
 define( 'WPPM_FILE', __FILE__ );

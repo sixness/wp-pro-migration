@@ -32,6 +32,10 @@ class WPPM_Exporter {
 				'uploads/wpo-cache',
 				'uploads/backup-guard',
 				'uploads/cache',
+				// Drop-ins belong to the server they were made on (caching, custom DB layers).
+				'advanced-cache.php',
+				'object-cache.php',
+				'db.php',
 			)
 		);
 	}
@@ -236,14 +240,25 @@ class WPPM_Exporter {
 		$job->log( sprintf( 'Scan: %d files, %s', $count, size_format( $bytes, 1 ) ) );
 	}
 
+	/** Files at least this big are added over several requests, so no single request runs too long. */
+	public static function big_file_bytes() {
+		return (int) apply_filters( 'wppm_big_file_bytes', 32 * MB_IN_BYTES );
+	}
+
 	private static function step_archive( WPPM_Job $job, $deadline ) {
 		$s = &$job->state;
 		self::rollback_partial( $job );
-		$zip = new WPPM_Zip_Writer( $job->path( 'archive.zip' ), $job->path( 'cd.jsonl' ) );
+		$zip    = new WPPM_Zip_Writer( $job->path( 'archive.zip' ), $job->path( 'cd.jsonl' ) );
+		$resume = WPPM_Zip_Writer::can_resume();
+		$big    = self::big_file_bytes();
 		if ( empty( $s['meta_added'] ) ) {
 			$zip->add_string( 'package.json', (string) file_get_contents( $job->path( 'package.json' ) ) ); // phpcs:ignore
 			if ( is_file( $job->path( 'database.sql' ) ) ) {
-				$zip->add_file( $job->path( 'database.sql' ), 'database.sql' );
+				if ( $resume && WPPM_Storage::filesize( $job->path( 'database.sql' ) ) >= $big ) {
+					$s['part'] = array( 'path' => $job->path( 'database.sql' ), 'name' => 'database.sql', 'count' => false );
+				} else {
+					$zip->add_file( $job->path( 'database.sql' ), 'database.sql' );
+				}
 			}
 			$s['meta_added'] = true;
 		}
@@ -251,22 +266,45 @@ class WPPM_Exporter {
 		$list = fopen( $job->path( 'files.txt' ), 'rb' ); // phpcs:ignore
 		fseek( $list, (int) $s['list_pos'] );
 		while ( microtime( true ) < $deadline ) {
+			// A large file in progress: carry on with it.
+			if ( ! empty( $s['part'] ) ) {
+				$part = $s['part'];
+				$done = $zip->add_file_resumable( $part['path'], $part['name'], $part, $deadline );
+				if ( false === $done ) {
+					$s['part'] = $part;
+					break;
+				}
+				if ( 'skip' === $done ) {
+					$job->log( 'Skipped unreadable file: ' . $part['name'] );
+				}
+				if ( $part['count'] ) {
+					$s['files_done']++;
+					$s['bytes_done'] += isset( $part['read'] ) ? $part['read'] : 0;
+				}
+				$s['part'] = null;
+				continue;
+			}
 			$line = fgets( $list );
 			if ( false === $line ) {
 				break;
 			}
 			$parts = explode( "\t", rtrim( $line, "\n" ) );
 			$rel   = $parts[0];
-			$read  = $zip->add_file( $root . '/' . $rel, 'wp-content/' . $rel );
+			$size  = isset( $parts[1] ) ? (float) $parts[1] : 0;
+			$s['list_pos'] = ftell( $list );
+			if ( $resume && $size >= $big ) {
+				$s['part'] = array( 'path' => $root . '/' . $rel, 'name' => 'wp-content/' . $rel, 'count' => true );
+				continue;
+			}
+			$read = $zip->add_file( $root . '/' . $rel, 'wp-content/' . $rel );
 			if ( false === $read ) {
 				$job->log( 'Skipped unreadable file: ' . $rel );
 				$read = 0;
 			}
 			$s['files_done']++;
 			$s['bytes_done'] += $read;
-			$s['list_pos']    = ftell( $list );
 		}
-		$eof = feof( $list ) || false === fgets( $list );
+		$eof = empty( $s['part'] ) && ( feof( $list ) || false === fgets( $list ) );
 		fclose( $list );
 		$zip->close();
 		clearstatcache();
@@ -274,9 +312,14 @@ class WPPM_Exporter {
 		$s['cd_bytes']  = WPPM_Storage::filesize( $job->path( 'cd.jsonl' ) );
 
 		$total         = max( 1, $s['bytes_total'] );
-		$s['progress'] = 32 + (int) floor( 66 * min( 1, $s['bytes_done'] / $total ) );
+		$partial       = ! empty( $s['part']['read'] ) ? $s['part']['read'] : 0;
+		$s['progress'] = 32 + (int) floor( 66 * min( 1, ( $s['bytes_done'] + $partial ) / $total ) );
 		/* translators: 1: files done, 2: all files */
 		$s['message'] = sprintf( __( 'Adding files: %1$s of %2$s', 'wp-pro-migration' ), number_format_i18n( $s['files_done'] ), number_format_i18n( $s['files_total'] ) );
+		if ( ! empty( $s['part']['size'] ) ) {
+			/* translators: 1: file name, 2: done, 3: size */
+			$s['message'] .= ' — ' . sprintf( __( '%1$s %2$s of %3$s', 'wp-pro-migration' ), basename( $s['part']['name'] ), size_format( $s['part']['read'], 1 ), size_format( $s['part']['size'], 1 ) );
+		}
 		if ( $eof ) {
 			$s['step']    = 'finalize';
 			$s['message'] = __( 'Finishing the zip…', 'wp-pro-migration' );

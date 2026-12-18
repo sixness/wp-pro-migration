@@ -85,6 +85,76 @@ class WPPM_Zip_Writer {
 		return $read;
 	}
 
+	/** True when a large file can be added over several requests (needs a serializable hash context, PHP 8+). */
+	public static function can_resume() {
+		return PHP_VERSION_ID >= 80000;
+	}
+
+	/**
+	 * Adds a large file in pieces across requests (stored, not compressed).
+	 * $p keeps the progress and must be saved in the job state between calls.
+	 *
+	 * @return bool|string true when finished, false when more remains, 'skip' if unreadable.
+	 */
+	public function add_file_resumable( $disk_path, $name, array &$p, $deadline ) {
+		$name = ltrim( str_replace( '\\', '/', $name ), '/' );
+		if ( empty( $p['started'] ) ) {
+			if ( ! is_readable( $disk_path ) ) {
+				return 'skip';
+			}
+			$p['size']   = (int) @filesize( $disk_path ); // phpcs:ignore
+			$p['offset'] = ftell( $this->fp );
+			$p['zip64']  = ( $p['size'] >= 0xFFFF0000 || $p['offset'] >= self::MAX32 );
+			list( $p['dtime'], $p['ddate'] ) = self::dos_time( (int) @filemtime( $disk_path ) ); // phpcs:ignore
+			$this->write_local_header( $name, 0, $p['dtime'], $p['ddate'], $p['zip64'] );
+			$p['read']    = 0;
+			$p['hash']    = base64_encode( serialize( hash_init( 'crc32b' ) ) );
+			$p['started'] = true;
+		}
+		$hash = unserialize( base64_decode( $p['hash'] ) ); // phpcs:ignore -- our own HashContext.
+		$src  = @fopen( $disk_path, 'rb' ); // phpcs:ignore
+		if ( ! $src ) {
+			throw new RuntimeException( 'Cannot read ' . $name );
+		}
+		fseek( $src, (int) $p['read'] );
+		$eof = false;
+		while ( microtime( true ) < $deadline ) {
+			$buf = fread( $src, 4194304 );
+			if ( false === $buf || '' === $buf ) {
+				$eof = true;
+				break;
+			}
+			fwrite( $this->fp, $buf );
+			hash_update( $hash, $buf );
+			$p['read'] += strlen( $buf );
+		}
+		fclose( $src );
+		if ( ! $eof ) {
+			$p['hash'] = base64_encode( serialize( $hash ) );
+			return false;
+		}
+		$crc = unpack( 'N', hash_final( $hash, true ) );
+		$this->finish_entry( $name, 0, $p['dtime'], $p['ddate'], $crc[1], $p['read'], $p['read'], $p['offset'], $p['zip64'] );
+		return true;
+	}
+
+	private function write_local_header( $name, $method, $dtime, $ddate, $zip64 ) {
+		$extra = $zip64 ? pack( 'vvPP', 0x0001, 16, 0, 0 ) : '';
+		fwrite(
+			$this->fp,
+			pack( 'VvvvvvVVVvv', 0x04034b50, $zip64 ? 45 : 20, 0x0008 | 0x0800, $method, $dtime, $ddate, 0, $zip64 ? self::MAX32 : 0, $zip64 ? self::MAX32 : 0, strlen( $name ), strlen( $extra ) ) . $name . $extra
+		);
+	}
+
+	private function finish_entry( $name, $method, $dtime, $ddate, $crc, $csize, $usize, $offset, $zip64 ) {
+		if ( $zip64 ) {
+			fwrite( $this->fp, pack( 'VVPP', 0x08074b50, $crc, $csize, $usize ) );
+		} else {
+			fwrite( $this->fp, pack( 'VVVV', 0x08074b50, $crc, $csize, $usize ) );
+		}
+		fwrite( $this->cd, wp_json_encode( array( $name, $method, $dtime, $ddate, $crc, $csize, $usize, $offset, $zip64 ? 1 : 0 ) ) . "\n" );
+	}
+
 	private function write_entry( $name, $method, $mtime, $size_hint, $src ) {
 		$name   = ltrim( str_replace( '\\', '/', $name ), '/' );
 		$offset = ftell( $this->fp );
