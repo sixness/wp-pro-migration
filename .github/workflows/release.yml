@@ -1,0 +1,89 @@
+name: Release
+
+# How to release a new version:
+#   1. Bump "Version:" and WPPM_VERSION in wp-pro-migration.php (same number),
+#      and add a "## X.Y.Z — date" section to CHANGELOG.md.
+#   2. Commit to main (from your computer or straight in GitHub's web editor).
+# This workflow then sees a version with no Release yet, builds wp-pro-migration.zip,
+# creates Release vX.Y.Z (notes from CHANGELOG.md) and attaches the zip.
+# Sites running the plugin then see "Update now" on their Plugins page.
+#
+# Pushing a vX.Y.Z tag or publishing a Release by hand also works.
+
+on:
+  push:
+    branches: [main]
+    paths: ['wp-pro-migration.php', 'CHANGELOG.md', '.github/workflows/release.yml']
+    tags: ['v*']
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+
+      - name: Read version
+        id: v
+        run: |
+          header=$(grep -m1 -E '^\s*\*\s*Version:' wp-pro-migration.php | awk '{print $NF}')
+          const=$(grep -m1 "define( 'WPPM_VERSION'" wp-pro-migration.php | sed -E "s/.*'([0-9.]+)'.*/\1/")
+          echo "header=$header constant=$const"
+          if [ "$header" != "$const" ]; then
+            echo "::error::Version header ($header) and WPPM_VERSION ($const) differ"; exit 1
+          fi
+          tag="v$header"
+          if [ "${{ github.event_name }}" = "release" ]; then tag="${{ github.event.release.tag_name }}"; fi
+          if [ "${{ github.ref_type }}" = "tag" ]; then tag="${{ github.ref_name }}"; fi
+          if [ "${tag#v}" != "$header" ]; then
+            echo "::error::Tag $tag does not match plugin version $header"; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # On a branch push, only release when this version has no Release yet.
+          if [ "${{ github.ref_type }}" = "branch" ] && gh release view "$tag" >/dev/null 2>&1 \
+             && gh release view "$tag" --json assets --jq '.assets[].name' | grep -qx 'wp-pro-migration.zip'; then
+            echo "Release $tag already exists with zip — nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Lint PHP
+        if: steps.v.outputs.skip != 'true'
+        run: find . -name '*.php' -not -path './build/*' -print0 | xargs -0 -n1 php -l
+
+      - name: Build zip
+        if: steps.v.outputs.skip != 'true'
+        run: |
+          mkdir -p build/wp-pro-migration
+          cp -r wp-pro-migration.php uninstall.php readme.txt README.md CHANGELOG.md includes assets build/wp-pro-migration/
+          cd build && zip -r ../wp-pro-migration.zip wp-pro-migration
+
+      - name: Release notes from CHANGELOG.md
+        if: steps.v.outputs.skip != 'true'
+        run: |
+          v="${{ steps.v.outputs.tag }}"; v="${v#v}"
+          awk -v v="$v" 'index($0, "## " v) == 1 {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "See CHANGELOG.md" > notes.md
+          cat notes.md
+
+      - name: Create release (if missing) and attach zip
+        if: steps.v.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "WP Pro Migration ${TAG#v}" --notes-file notes.md
+          fi
+          gh release upload "$TAG" wp-pro-migration.zip --clobber
