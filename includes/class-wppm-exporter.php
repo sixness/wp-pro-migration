@@ -36,6 +36,8 @@ class WPPM_Exporter {
 				'advanced-cache.php',
 				'object-cache.php',
 				'db.php',
+				'maintenance.php',
+				WPPM_Maintenance::PUBLIC,
 			)
 		);
 	}

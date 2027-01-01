@@ -12,27 +12,7 @@ defined( 'ABSPATH' ) || exit;
 class WPPM_Importer {
 
 	public static function maintenance_flag() {
-		return WPPM_Storage::backups_dir() . '/maintenance.flag';
-	}
-
-	/** Visitors see a 503 page while an import is running (admins can still browse). */
-	public static function maybe_maintenance() {
-		$flag = self::maintenance_flag();
-		if ( ! is_file( $flag ) ) {
-			return;
-		}
-		if ( filemtime( $flag ) < time() - HOUR_IN_SECONDS ) {
-			@unlink( $flag ); // phpcs:ignore
-			return;
-		}
-		if ( current_user_can( 'manage_options' ) ) {
-			return;
-		}
-		wp_die(
-			esc_html__( 'This site is being updated. Please check back in a few minutes.', 'wp-pro-migration' ),
-			esc_html__( 'Maintenance', 'wp-pro-migration' ),
-			array( 'response' => 503 )
-		);
+		return WPPM_Maintenance::flag();
 	}
 
 	/**
@@ -137,6 +117,9 @@ class WPPM_Importer {
 
 	public static function step( WPPM_Job $job ) {
 		$deadline = microtime( true ) + WPPM_Job::time_budget();
+		if ( 'upload' !== $job->state['step'] && 'prepare' !== $job->state['step'] ) {
+			WPPM_Maintenance::touch();
+		}
 		switch ( $job->state['step'] ) {
 			case 'prepare':
 				self::step_prepare( $job );
@@ -224,7 +207,7 @@ class WPPM_Importer {
 			}
 		}
 
-		file_put_contents( self::maintenance_flag(), (string) time() ); // phpcs:ignore
+		WPPM_Maintenance::activate( 'import' ); // visitors see the maintenance page from now on
 
 		if ( $has_db ) {
 			WPPM_DB::drop_temp_tables();
@@ -316,6 +299,8 @@ class WPPM_Importer {
 			'advanced-cache.php',
 			'object-cache.php',
 			'db.php',
+			'maintenance.php',
+			WPPM_Maintenance::PUBLIC,
 		);
 	}
 
@@ -446,7 +431,7 @@ class WPPM_Importer {
 			WPPM_Scheduler::reschedule();
 		}
 
-		@unlink( self::maintenance_flag() ); // phpcs:ignore
+		WPPM_Maintenance::deactivate( 'import' );
 		$s['step']     = 'done';
 		$s['progress'] = 100;
 		$s['message']  = __( 'Import complete.', 'wp-pro-migration' );
@@ -469,7 +454,7 @@ class WPPM_Importer {
 					$job->log( $e->getMessage() );
 				}
 			}
-			@unlink( self::maintenance_flag() ); // phpcs:ignore
+			WPPM_Maintenance::deactivate( 'import' );
 		}
 		$job->delete();
 	}

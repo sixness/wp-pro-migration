@@ -6,7 +6,7 @@
 
 defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 
-foreach ( array( 'wppm_cloud', 'wppm_schedule', 'wppm_last_run', 'wppm_bg_key', 'wppm_bg_job' ) as $wppm_option ) {
+foreach ( array( 'wppm_cloud', 'wppm_schedule', 'wppm_last_run', 'wppm_bg_key', 'wppm_bg_job', 'wppm_maint' ) as $wppm_option ) {
 	delete_option( $wppm_option );
 }
 delete_site_transient( 'wppm_github_release' );

@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       WP Pro Migration
  * Description:       Backup, migrate and restore a whole WordPress site (database + wp-content) as a standard .zip file. Scheduled backups to Google Drive and Dropbox, no upload size limit, automatic URL / path / table-prefix replacement (serialized-data safe).
- * Version:           1.1.2
- * Last Updated:      2026-12-18
+ * Version:           1.2.0
+ * Last Updated:      2027-01-01
  * Requires at least: 5.6
  * Requires PHP:      7.4
  * Author:            WP Pro Design
@@ -15,8 +15,8 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WPPM_VERSION', '1.1.2' );
-define( 'WPPM_UPDATED', '2026-12-18' );
+define( 'WPPM_VERSION', '1.2.0' );
+define( 'WPPM_UPDATED', '2027-01-01' );
 define( 'WPPM_GITHUB_REPO', 'sixness/wp-pro-migration' );
 define( 'WPPM_FILE', __FILE__ );
 define( 'WPPM_DIR', plugin_dir_path( __FILE__ ) );
@@ -40,6 +40,7 @@ require_once WPPM_DIR . 'includes/class-wppm-search-replace.php';
 require_once WPPM_DIR . 'includes/class-wppm-db.php';
 require_once WPPM_DIR . 'includes/class-wppm-exporter.php';
 require_once WPPM_DIR . 'includes/class-wppm-importer.php';
+require_once WPPM_DIR . 'includes/class-wppm-maintenance.php';
 require_once WPPM_DIR . 'includes/providers/class-wppm-provider.php';
 require_once WPPM_DIR . 'includes/providers/class-wppm-gdrive.php';
 require_once WPPM_DIR . 'includes/providers/class-wppm-dropbox.php';
@@ -51,7 +52,7 @@ require_once WPPM_DIR . 'includes/class-wppm-updater.php';
 add_action( 'plugins_loaded', array( 'WPPM_Admin', 'init' ) );
 add_action( 'plugins_loaded', array( 'WPPM_Scheduler', 'init' ) );
 WPPM_Updater::init();
-add_action( 'template_redirect', array( 'WPPM_Importer', 'maybe_maintenance' ), 0 );
+add_action( 'plugins_loaded', array( 'WPPM_Maintenance', 'init' ) );
 
 if ( defined( 'WP_CLI' ) && WP_CLI ) {
 	require_once WPPM_DIR . 'includes/class-wppm-cli.php';
@@ -65,4 +66,10 @@ register_activation_hook(
 		WPPM_Scheduler::reschedule();
 	}
 );
-register_deactivation_hook( __FILE__, array( 'WPPM_Scheduler', 'deactivate' ) );
+register_deactivation_hook(
+	__FILE__,
+	function () {
+		WPPM_Scheduler::deactivate();
+		WPPM_Maintenance::deactivate( 'manual' ); // never leave the site closed after the plugin is switched off
+	}
+);

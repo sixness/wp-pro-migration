@@ -4,7 +4,7 @@ Tags: backup, migration, scheduled backup, google drive, dropbox
 Requires at least: 5.6
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.1.2
+Stable tag: 1.2.0
 License: GPLv2 or later
 
 Back up, move and restore a whole WordPress site as a standard .zip file.
@@ -17,7 +17,7 @@ Back up, move and restore a whole WordPress site as a standard .zip file.
 * Moves between domains, folders, http/https and different table prefixes: URLs, file paths and the prefix are replaced automatically, including inside serialized data (widgets, page builders, theme options) and JSON-escaped URLs.
 * Safe import: the database is first loaded into staging tables (wppmtmp_*). The live database is only swapped at the very end, so a failed import does not break the current site's database.
 * Big sites: every step runs in short slices (default 12 seconds) and resumes, so PHP time limits are not a problem. ZIP64 is used automatically for archives or files over 4 GB.
-* Maintenance page for visitors while an import runs.
+* Maintenance page for visitors while an import runs (details from Site Info), a maintenance mode switch, and a Coming soon page for sites whose Home page is still empty.
 * Scheduled backups: twice a day, daily, weekly or monthly at a chosen time; runs in the background (no browser needed).
 * Google Drive and Dropbox: send scheduled or manual backups to the cloud (resumable chunked uploads), list cloud backups, copy one back to the server to restore it, delete.
 * Retention: keep the newest N automatic backups on the server and in each cloud storage; optionally delete the server copy after upload. Backups made by hand are never deleted automatically.
@@ -68,6 +68,10 @@ Or run `wp pro-migration run-schedule` from the server's cron.
 * Requires the PHP zip extension (ZipArchive) to import, and the mysqli driver.
 
 == Changelog ==
+
+= 1.2.0 =
+* New: maintenance page during imports (from Site Info or typed in), served before the database loads.
+* New: maintenance mode switch and Coming soon mode for sites whose Home page is still empty.
 
 = 1.1.2 =
 * Fix: large files are backed up and restored in pieces over several requests (no more HTTP 500 on big files).

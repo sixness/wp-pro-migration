@@ -18,6 +18,7 @@ class WPPM_Admin {
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
 		add_action( 'admin_post_wppm_download', array( __CLASS__, 'download' ) );
 		add_action( 'admin_post_wppm_save_schedule', array( __CLASS__, 'save_schedule' ) );
+		add_action( 'admin_post_wppm_save_maintenance', array( __CLASS__, 'save_maintenance' ) );
 		add_action( 'admin_post_wppm_cloud_connect', array( __CLASS__, 'cloud_connect' ) );
 		add_action( 'admin_post_wppm_cloud_disconnect', array( __CLASS__, 'cloud_disconnect' ) );
 		add_action( 'admin_post', array( __CLASS__, 'oauth_callback' ) ); // OAuth redirect URI = admin-post.php
@@ -51,6 +52,7 @@ class WPPM_Admin {
 			return;
 		}
 		wp_enqueue_style( 'wppm-admin', WPPM_URL . 'assets/admin.css', array(), WPPM_VERSION );
+		wp_enqueue_media();
 		wp_enqueue_script( 'wppm-admin', WPPM_URL . 'assets/admin.js', array(), WPPM_VERSION, true );
 		wp_localize_script(
 			'wppm-admin',
@@ -150,6 +152,7 @@ class WPPM_Admin {
 				<a href="#import" class="wppm-tab" data-tab="import"><span class="dashicons dashicons-download"></span> <?php esc_html_e( 'Import / Migrate', 'wp-pro-migration' ); ?></a>
 				<a href="#backups" class="wppm-tab" data-tab="backups"><span class="dashicons dashicons-archive"></span> <?php esc_html_e( 'Backups', 'wp-pro-migration' ); ?></a>
 				<a href="#schedule" class="wppm-tab" data-tab="schedule"><span class="dashicons dashicons-clock"></span> <?php esc_html_e( 'Schedule & Cloud', 'wp-pro-migration' ); ?></a>
+				<a href="#maintenance" class="wppm-tab" data-tab="maintenance"><span class="dashicons dashicons-hammer"></span> <?php esc_html_e( 'Maintenance page', 'wp-pro-migration' ); ?></a>
 			</nav>
 
 			<section class="wppm-panel is-active" data-panel="export">
@@ -215,6 +218,10 @@ class WPPM_Admin {
 
 			<section class="wppm-panel" data-panel="schedule">
 				<?php self::render_schedule(); ?>
+			</section>
+
+			<section class="wppm-panel" data-panel="maintenance">
+				<?php self::render_maintenance(); ?>
 			</section>
 
 			<div class="wppm-modal" id="wppm-modal" hidden>
@@ -891,5 +898,150 @@ class WPPM_Admin {
 				(int) ( $_POST['size'] ?? 0 ) // phpcs:ignore
 			)
 		);
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Maintenance page                                                    */
+	/* ------------------------------------------------------------------ */
+
+	private static function render_maintenance() {
+		$m    = WPPM_Maintenance::get();
+		$site = WPPM_Maintenance::site_info();
+		$on   = WPPM_Maintenance::is_on();
+		$text = function ( $key, $label, $auto = '', $type = 'text', $help = '' ) use ( $m ) {
+			printf(
+				'<tr><th><label for="wppm-m-%1$s">%2$s</label></th><td><input type="%5$s" id="wppm-m-%1$s" name="m[%1$s]" value="%3$s" placeholder="%4$s" class="regular-text">%6$s</td></tr>',
+				esc_attr( $key ),
+				esc_html( $label ),
+				esc_attr( $m[ $key ] ),
+				esc_attr( $auto ),
+				esc_attr( $type ),
+				$help ? '<p class="description">' . esc_html( $help ) . '</p>' : ''
+			);
+		};
+		$image = function ( $key, $label, $auto ) use ( $m ) {
+			$val = '' !== $m[ $key ] ? $m[ $key ] : $auto;
+			printf(
+				'<tr><th>%1$s</th><td><div class="wppm-img"><span class="wppm-img-prev" style="%2$s"></span><input type="url" name="m[%3$s]" value="%4$s" placeholder="%5$s" class="regular-text code"> <button type="button" class="button wppm-media" data-target="m[%3$s]">%6$s</button></div>%7$s</td></tr>',
+				esc_html( $label ),
+				$val ? 'background-image:url(' . esc_url( $val ) . ')' : '',
+				esc_attr( $key ),
+				esc_attr( $m[ $key ] ),
+				esc_attr( $auto ),
+				esc_html__( 'Choose image', 'wp-pro-migration' ),
+				$auto ? '<p class="description">' . esc_html__( 'Empty = use the image from Site Info.', 'wp-pro-migration' ) . '</p>' : ''
+			);
+		};
+		?>
+		<div class="wppm-card">
+			<h2><?php esc_html_e( 'Maintenance page', 'wp-pro-migration' ); ?></h2>
+			<p class="description"><?php esc_html_e( 'Visitors see this page while a backup is being imported, and whenever maintenance mode is on. It is saved as a ready-made page, so it keeps showing even while the database is being replaced. Logged-in users still see the website.', 'wp-pro-migration' ); ?></p>
+			<div class="wppm-status">
+				<div>
+					<span class="wppm-label"><?php esc_html_e( 'Status', 'wp-pro-migration' ); ?></span>
+					<strong class="<?php echo $on ? 'wppm-st-error' : 'wppm-st-ok'; ?>"><?php echo $on ? esc_html__( 'Visitors see the maintenance page', 'wp-pro-migration' ) : esc_html__( 'Website is open', 'wp-pro-migration' ); ?></strong>
+				</div>
+				<div>
+					<span class="wppm-label"><?php esc_html_e( 'Site Info', 'wp-pro-migration' ); ?></span>
+					<strong><?php echo $site['from'] ? esc_html( $site['from'] ) : esc_html__( 'Not found — using the fields below and the WordPress site name / logo', 'wp-pro-migration' ); ?></strong>
+				</div>
+				<div class="wppm-status-run">
+					<a class="button" target="_blank" href="<?php echo esc_url( add_query_arg( 'wppm_maintenance_preview', '1', home_url( '/' ) ) ); ?>"><?php esc_html_e( 'Preview maintenance', 'wp-pro-migration' ); ?></a>
+					<a class="button" target="_blank" href="<?php echo esc_url( add_query_arg( 'wppm_coming_soon_preview', '1', home_url( '/' ) ) ); ?>"><?php esc_html_e( 'Preview coming soon', 'wp-pro-migration' ); ?></a>
+				</div>
+			</div>
+
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<input type="hidden" name="action" value="wppm_save_maintenance">
+				<?php wp_nonce_field( 'wppm_save_maintenance' ); ?>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th><?php esc_html_e( 'Maintenance mode', 'wp-pro-migration' ); ?></th>
+						<td>
+							<label class="wppm-switch"><input type="checkbox" name="m[manual]" value="1" <?php checked( $m['manual'] ); ?>> <?php esc_html_e( 'Show the maintenance page to visitors now', 'wp-pro-migration' ); ?></label>
+							<p class="description"><?php esc_html_e( 'During an import it turns on and off by itself — no need to tick this.', 'wp-pro-migration' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th><?php esc_html_e( 'Coming soon', 'wp-pro-migration' ); ?></th>
+						<td>
+							<select name="m[home]">
+								<option value="off" <?php selected( $m['home'], 'off' ); ?>><?php esc_html_e( 'Off', 'wp-pro-migration' ); ?></option>
+								<option value="auto" <?php selected( $m['home'], 'auto' ); ?>><?php esc_html_e( 'Automatic — while the Home page is still empty', 'wp-pro-migration' ); ?></option>
+								<option value="always" <?php selected( $m['home'], 'always' ); ?>><?php esc_html_e( 'Always — whole website, until switched off', 'wp-pro-migration' ); ?></option>
+							</select>
+							<p class="description">
+								<?php esc_html_e( 'Automatic shows the Coming soon page in place of a Home page that has no content yet (an Elementor page without widgets, an empty page, or only the sample post), and stops by itself once content is added. Don\'t use Automatic when Home is built by the theme or an Elementor Pro theme template.', 'wp-pro-migration' ); ?>
+								<br><strong><?php echo esc_html( WPPM_Maintenance::home_is_empty() ? __( 'This site\'s Home page is empty right now.', 'wp-pro-migration' ) : __( 'This site\'s Home page has content.', 'wp-pro-migration' ) ); ?></strong>
+							</p>
+						</td>
+					</tr>
+				</table>
+
+				<h3><?php esc_html_e( 'Text', 'wp-pro-migration' ); ?></h3>
+				<table class="form-table" role="presentation">
+					<?php $text( 'heading', __( 'Maintenance heading', 'wp-pro-migration' ) ); ?>
+					<tr><th><label for="wppm-m-message"><?php esc_html_e( 'Maintenance message', 'wp-pro-migration' ); ?></label></th><td><textarea id="wppm-m-message" name="m[message]" rows="3" class="large-text"><?php echo esc_textarea( $m['message'] ); ?></textarea></td></tr>
+					<?php $text( 'cs_heading', __( 'Coming soon heading', 'wp-pro-migration' ) ); ?>
+					<tr><th><label for="wppm-m-cs_message"><?php esc_html_e( 'Coming soon message', 'wp-pro-migration' ); ?></label></th><td><textarea id="wppm-m-cs_message" name="m[cs_message]" rows="3" class="large-text"><?php echo esc_textarea( $m['cs_message'] ); ?></textarea></td></tr>
+					<?php $text( 'until', __( 'Back online / launch at', 'wp-pro-migration' ), '', 'datetime-local', __( 'Shows a countdown (days, hours, minutes, seconds). Empty = no countdown. Time zone: ', 'wp-pro-migration' ) . wp_timezone_string() ); ?>
+					<?php $text( 'count_label', __( 'Countdown label (maintenance)', 'wp-pro-migration' ) ); ?>
+					<?php $text( 'cs_count', __( 'Countdown label (coming soon)', 'wp-pro-migration' ) ); ?>
+					<?php $text( 'contact_label', __( 'Contact label', 'wp-pro-migration' ) ); ?>
+					<?php $text( 'follow_label', __( 'Social label', 'wp-pro-migration' ) ); ?>
+				</table>
+
+				<h3><?php esc_html_e( 'Hotel / website details', 'wp-pro-migration' ); ?></h3>
+				<p class="description"><?php esc_html_e( 'Leave a box empty to use Site Info (the grey text shows what it has). Type something to use your own value instead.', 'wp-pro-migration' ); ?></p>
+				<table class="form-table" role="presentation">
+					<?php $text( 'name', __( 'Name', 'wp-pro-migration' ), $site['name'] ); ?>
+					<?php $image( 'logo', __( 'Logo', 'wp-pro-migration' ), $site['logo'] ); ?>
+					<?php $image( 'bg', __( 'Background image', 'wp-pro-migration' ), $site['bg'] ); ?>
+					<?php $text( 'phone', __( 'Phone', 'wp-pro-migration' ), $site['phone'] ); ?>
+					<?php $text( 'email', __( 'Email', 'wp-pro-migration' ), $site['email'] ); ?>
+					<?php $text( 'line', __( 'LINE', 'wp-pro-migration' ), $site['line'] ); ?>
+					<?php $text( 'booking', __( 'Booking link', 'wp-pro-migration' ), $site['booking'] ); ?>
+					<tr><th><label for="wppm-m-socials"><?php esc_html_e( 'Social links', 'wp-pro-migration' ); ?></label></th><td><textarea id="wppm-m-socials" name="m[socials]" rows="4" class="large-text code" placeholder="<?php echo esc_attr( implode( "\n", $site['socials'] ) ); ?>"><?php echo esc_textarea( $m['socials'] ); ?></textarea><p class="description"><?php esc_html_e( 'One link per line (Facebook, Instagram, TikTok, YouTube, TripAdvisor, LINE…). Icons are picked automatically.', 'wp-pro-migration' ); ?></p></td></tr>
+					<tr><th><?php esc_html_e( 'Show contact buttons', 'wp-pro-migration' ); ?></th><td><label><input type="checkbox" name="m[show_contact]" value="1" <?php checked( $m['show_contact'] ); ?>> <?php esc_html_e( 'Phone, email, LINE and booking link', 'wp-pro-migration' ); ?></label></td></tr>
+					<tr><th><label for="wppm-m-accent"><?php esc_html_e( 'Accent colour', 'wp-pro-migration' ); ?></label></th><td><input type="color" id="wppm-m-accent" name="m[accent]" value="<?php echo esc_attr( $m['accent'] ); ?>"></td></tr>
+				</table>
+				<p><button type="submit" class="button button-primary"><?php esc_html_e( 'Save', 'wp-pro-migration' ); ?></button></p>
+			</form>
+		</div>
+		<?php
+	}
+
+	public static function save_maintenance() {
+		if ( ! current_user_can( self::CAP ) || ! check_admin_referer( 'wppm_save_maintenance' ) ) {
+			wp_die( 'Forbidden', 403 );
+		}
+		$in  = isset( $_POST['m'] ) && is_array( $_POST['m'] ) ? wp_unslash( $_POST['m'] ) : array(); // phpcs:ignore
+		$d   = WPPM_Maintenance::defaults();
+		$out = array();
+		foreach ( $d as $k => $def ) {
+			if ( is_bool( $def ) ) {
+				$out[ $k ] = ! empty( $in[ $k ] );
+			} elseif ( in_array( $k, array( 'message', 'cs_message', 'socials' ), true ) ) {
+				$out[ $k ] = sanitize_textarea_field( isset( $in[ $k ] ) ? $in[ $k ] : '' );
+			} elseif ( in_array( $k, array( 'logo', 'bg', 'booking' ), true ) ) {
+				$out[ $k ] = esc_url_raw( trim( isset( $in[ $k ] ) ? $in[ $k ] : '' ) );
+			} elseif ( 'accent' === $k ) {
+				$out[ $k ] = sanitize_hex_color( isset( $in[ $k ] ) ? $in[ $k ] : '' ) ? sanitize_hex_color( $in[ $k ] ) : $def;
+			} elseif ( 'home' === $k ) {
+				$out[ $k ] = in_array( $in[ $k ] ?? '', array( 'off', 'auto', 'always' ), true ) ? $in[ $k ] : 'off';
+			} else {
+				$out[ $k ] = sanitize_text_field( isset( $in[ $k ] ) ? $in[ $k ] : '' );
+			}
+		}
+		foreach ( array( 'heading', 'cs_heading' ) as $k ) {
+			if ( '' === $out[ $k ] ) {
+				$out[ $k ] = $d[ $k ];
+			}
+		}
+		WPPM_Maintenance::save( $out );
+		WPPM_Maintenance::sync_manual();
+		self::notice( 'success', $out['manual'] ? __( 'Saved. Maintenance mode is ON — visitors now see the maintenance page.', 'wp-pro-migration' ) : __( 'Saved.', 'wp-pro-migration' ) );
+		wp_safe_redirect( self::page_url( 'maintenance' ) );
+		exit;
 	}
 }

@@ -7,6 +7,7 @@ WordPress plugin by **WP Pro Design**. Back up, move and restore a whole WordPre
 - **Import with no size limit** — the file is uploaded in small pieces, so `upload_max_filesize` doesn't matter.
 - **Migrate between domains**, folders, http/https and table prefixes: URLs, paths and the prefix are replaced automatically, also inside serialized data (Elementor, widgets, theme options) and JSON.
 - **Safe import**: the database goes into staging tables first and is swapped in only at the very end.
+- **Maintenance page** during imports, built from Site Info (WP Pro Hotel Schema / ACF) or typed in, served before the database loads; a maintenance mode switch; and **Coming soon** for sites whose Home page is still empty.
 - **Big sites**: work is done in short, resumable slices; ZIP64 for files and archives over 4 GB.
 - **Scheduled backups** (twice a day / daily / weekly / monthly) running in the background, with retention and email reports.
 - **Google Drive & Dropbox**: upload, list, copy back to the server, delete.

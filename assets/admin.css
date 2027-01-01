@@ -82,3 +82,8 @@
 .wppm-cloud-files { margin: 6px 0 10px; }
 .wppm-ok { color: #00a32a; }
 .wppm-bad { color: #d63638; }
+
+/* Maintenance page */
+.wppm-img { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wppm-img-prev { width: 64px; height: 40px; border-radius: 6px; background: #f0f0f1 center/cover no-repeat; border: 1px solid #dcdcde; }
+.wppm-status-run .button + .button { margin-left: 6px; }

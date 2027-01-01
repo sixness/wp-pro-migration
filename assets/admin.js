@@ -13,7 +13,7 @@
 	$$('.wppm-tab').forEach(function (t) {
 		t.addEventListener('click', function (e) { e.preventDefault(); showTab(t.dataset.tab); history.replaceState(null, '', '#' + t.dataset.tab); });
 	});
-	if (/^#(export|import|backups)$/.test(location.hash)) { showTab(location.hash.slice(1)); }
+	if (/^#(export|import|backups|schedule|maintenance)$/.test(location.hash)) { showTab(location.hash.slice(1)); }
 
 	/* ---------- ajax ---------- */
 	function post(action, data, file) {
@@ -288,4 +288,19 @@
 			});
 		}).catch(function (err) { box.innerHTML = '<p class="wppm-bad">' + esc(err.message) + '</p>'; });
 	}
+	/* ---------- maintenance page: media picker ---------- */
+	$$('.wppm-media').forEach(function (b) {
+		b.addEventListener('click', function () {
+			if (!window.wp || !wp.media) { return; }
+			var input = document.querySelector('[name="' + b.dataset.target + '"]');
+			var frame = wp.media({ title: b.textContent, library: { type: 'image' }, multiple: false });
+			frame.on('select', function () {
+				var a = frame.state().get('selection').first().toJSON();
+				input.value = a.url;
+				var prev = input.parentNode.querySelector('.wppm-img-prev');
+				if (prev) { prev.style.backgroundImage = 'url(' + a.url + ')'; }
+			});
+			frame.open();
+		});
+	});
 })();

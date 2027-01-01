@@ -15,7 +15,7 @@ class WPPM_Settings {
 
 	/** Options that belong to this installation and survive an import. */
 	public static function preserved_options() {
-		return array( self::CLOUD, self::SCHEDULE, self::LAST_RUN, self::BG_KEY );
+		return array( self::CLOUD, self::SCHEDULE, self::LAST_RUN, self::BG_KEY, 'wppm_maint' );
 	}
 
 	public static function cloud( $provider ) {
